@@ -106,6 +106,35 @@ describe('listen', () => {
     expect(handled).toHaveBeenCalledOnce();
   });
 
+  it('serves the routes of another transport on the same port', async () => {
+    const bot = botWith([]);
+
+    vi.spyOn(bot, 'start').mockResolvedValue(undefined);
+
+    const server = await serve(bot, {
+      port: 0,
+      checks,
+      routes: [
+        {
+          method: 'POST',
+          path: '/mcp',
+          handle(req, res) {
+            req.resume();
+            res.writeHead(204).end();
+          },
+        },
+      ],
+    });
+
+    running.push(server);
+
+    const url = `http://127.0.0.1:${server.port}`;
+
+    expect((await fetch(`${url}/mcp`, { method: 'POST' })).status).toBe(204);
+    expect((await fetch(`${url}/mcp`)).status).toBe(404);
+    expect((await fetch(`${url}/healthz`)).status).toBe(200);
+  });
+
   it('refuses to listen on a webhook without the secret', async () => {
     const bot = new Bot(TOKEN, { botInfo: ME });
 

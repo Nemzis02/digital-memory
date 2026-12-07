@@ -7,6 +7,7 @@ import {
   cookieFor,
   fakeProvider,
   fakeSessions,
+  NOW,
   ORIGIN,
   PROVIDER_NONCE,
   PROVIDER_STATE,
@@ -73,7 +74,7 @@ describe('without a live session', () => {
 
   it('treats an expired session as missing', async () => {
     const h = await harness();
-    const id = await startSession(h.sessions, { expiresAt: new Date(Date.now() - 1000) });
+    const id = await startSession(h.sessions, { expiresAt: new Date(NOW.getTime() - 1000) });
 
     expect((await h.get(fromTelegram(), cookieFor(id))).status).toBe(400);
   });

@@ -396,6 +396,84 @@ describe('createIngestionPipeline', () => {
     expect(store.records[0]?.payload.original_text).toBe('lunch spot\n\nMENU DEL DIA 12 EUR');
   });
 
+  it('keeps a note that came with a link, before the article', async () => {
+    const { pipeline, store } = harness();
+
+    await pipeline.ingest({
+      source: 'mcp',
+      message: message({
+        type: 'url',
+        text: 'for the TIE renewal',
+        sourceUrl: 'https://example.com/tie',
+      }),
+    });
+
+    const text = store.records[0]?.payload.original_text ?? '';
+
+    expect(text.startsWith('for the TIE renewal\n\n')).toBe(true);
+    expect(text).toContain('Cita previa');
+    expect(text.endsWith('https://example.com/tie')).toBe(true);
+    expect(text.match(/for the TIE renewal/g)).toHaveLength(1);
+  });
+
+  it('adds no note for a lone link, and keeps the note when the page cannot be fetched', async () => {
+    const lone = harness({ fail: true });
+
+    await lone.pipeline.ingest({
+      source: 'telegram',
+      message: message({
+        type: 'url',
+        text: ' https://example.com/down ',
+        sourceUrl: 'https://example.com/down',
+      }),
+    });
+
+    expect(lone.store.records[0]?.payload.original_text).toBe('https://example.com/down');
+
+    const noted = harness({ fail: true });
+
+    await noted.pipeline.ingest({
+      source: 'mcp',
+      message: message({ type: 'url', text: 'read later', sourceUrl: 'https://example.com/down' }),
+    });
+
+    expect(noted.store.records[0]?.payload.original_text).toBe(
+      'read later\n\nhttps://example.com/down',
+    );
+  });
+
+  it('keeps a caption that came with a document, and stores it alone when nothing can be read', async () => {
+    const pdf = harness();
+
+    pdf.router.reply.text = 'TIE appointment confirmation';
+
+    await pdf.pipeline.ingest({
+      source: 'telegram',
+      message: message({
+        type: 'document',
+        text: ' my lease ',
+        file: { fileId: 'pdf', fileName: 'cita.pdf', mimeType: 'application/pdf' },
+      }),
+    });
+
+    expect(pdf.store.records[0]?.payload.original_text).toBe(
+      'my lease\n\nTIE appointment confirmation',
+    );
+
+    const archive = harness();
+
+    await archive.pipeline.ingest({
+      source: 'mcp',
+      message: message({
+        type: 'document',
+        text: 'photos from Valencia',
+        file: { fileId: 'zip', fileName: 'trip.zip', mimeType: 'application/zip' },
+      }),
+    });
+
+    expect(archive.store.records[0]?.payload.original_text).toBe('photos from Valencia');
+  });
+
   it('transcribes a voice note through the fast model', async () => {
     const { pipeline, store, router } = harness();
 

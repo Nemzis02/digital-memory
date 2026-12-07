@@ -34,14 +34,20 @@ const IPV4_SPECIAL_USE: readonly [string, number][] = [
 
 // No `::ffff:0:0/96` rule: BlockList checks every IPv4 address as its mapped form, so that
 // rule would block all of IPv4. A mapped address is matched by the IPv4 rules instead.
+// The ranges that carry an IPv4 address inside them (IPv4-compatible, translated, NAT64, Teredo,
+// 6to4) are refused whole: such an address can lead to a private IPv4 host.
 const IPV6_SPECIAL_USE: readonly [string, number][] = [
-  ['::', 128],
-  ['::1', 128],
+  ['::', 96],
+  ['::ffff:0:0:0', 96],
   ['64:ff9b::', 96],
+  ['64:ff9b:1::', 48],
   ['100::', 64],
+  ['2001::', 23],
   ['2001:db8::', 32],
+  ['2002::', 16],
   ['fc00::', 7],
   ['fe80::', 10],
+  ['fec0::', 10],
   ['ff00::', 8],
 ];
 

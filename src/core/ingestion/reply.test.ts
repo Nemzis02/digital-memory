@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { forgetPrompt, formatAnswer, present, savedReply } from './reply.ts';
+import { SAVED, dentist } from '../agent/fixtures.ts';
+import {
+  filed,
+  filedMemory,
+  forgetCandidate,
+  forgetHeader,
+  forgetPrompt,
+  forgetResultText,
+  formatAnswer,
+  present,
+  savedReply,
+} from './reply.ts';
 
 const PARENT = '6b1e8a2c-9d4f-4c7a-8e1b-3a5d7c9e0f12';
 const OTHER = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
@@ -104,6 +115,65 @@ describe('forgetPrompt', () => {
     ).toBe(
       'Forget these 2 memories?\n2026-10-02 · Appointment card\n2026-10-23 · Programa oficial de les Falles 2023 · las fallas.pdf',
     );
+  });
+});
+
+describe('forgetCandidate', () => {
+  it('carries the id, summary and saved day, and the file name only when there is one', () => {
+    expect(forgetCandidate(dentist)).toStrictEqual({
+      id: dentist.id,
+      summary: 'Appointment card',
+      createdAt: '2026-10-02',
+    });
+
+    expect(forgetCandidate({ ...dentist, file_name: 'card.jpg' })).toStrictEqual({
+      id: dentist.id,
+      summary: 'Appointment card',
+      createdAt: '2026-10-02',
+      fileName: 'card.jpg',
+    });
+  });
+});
+
+describe('forgetResultText', () => {
+  it('says what went for one, for all, for some and for none', () => {
+    expect(forgetResultText(1, 1)).toBe('Forgotten.');
+    expect(forgetResultText(0, 1)).toBe('nothing found');
+    expect(forgetResultText(3, 3)).toBe('Forgotten 3 memories.');
+    expect(forgetResultText(0, 3)).toBe('nothing found');
+
+    expect(forgetResultText(2, 3)).toBe('Forgotten 2 of 3 memories. The others were already gone.');
+  });
+});
+
+describe('forgetHeader', () => {
+  it('counts the memories, with one form for a single memory', () => {
+    expect(forgetHeader(1)).toBe('Forget this memory?');
+    expect(forgetHeader(3)).toBe('Forget these 3 memories?');
+  });
+});
+
+describe('filedMemory', () => {
+  it('reads how a saved memory was filed from its payload', () => {
+    expect(filedMemory(dentist)).toStrictEqual({
+      id: dentist.id,
+      summary: 'Appointment card',
+      category: 'health',
+      kind: 'event',
+      tags: ['#dentist'],
+    });
+  });
+});
+
+describe('filed', () => {
+  it('keeps how the save was filed and leaves out the storage key', () => {
+    expect(filed(SAVED)).toStrictEqual({
+      id: SAVED.id,
+      summary: 'Tapas bar on Calle Ruzafa',
+      category: 'food',
+      kind: 'recommendation',
+      tags: ['#tapas'],
+    });
   });
 });
 

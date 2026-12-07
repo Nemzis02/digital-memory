@@ -16,13 +16,14 @@ export interface TurnIdentity {
   source: MemorySource;
   chatRef: string;
   userRef: string;
+  tool?: string;
 }
 
 export interface TurnAttributes {
   userId: string;
   sessionId: string;
   tags: string[];
-  metadata: { source: MemorySource; chat: string };
+  metadata: { source: MemorySource; chat: string; tool?: string };
 }
 
 const HASH_CHARS = 16;
@@ -38,6 +39,10 @@ export function turnAttributes(identity: TurnIdentity): TurnAttributes {
     userId: hashRef(identity.userRef),
     sessionId: chat,
     tags: [identity.source],
-    metadata: { source: identity.source, chat },
+    metadata: {
+      source: identity.source,
+      chat,
+      ...(identity.tool === undefined ? {} : { tool: identity.tool }),
+    },
   };
 }

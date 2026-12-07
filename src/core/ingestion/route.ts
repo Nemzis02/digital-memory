@@ -8,15 +8,12 @@ import { logger } from '../logging/logger.ts';
 import type { MemorySource } from '../memory/payload.ts';
 import type { IngestionPipeline } from '../pipeline/graph.ts';
 import type { Progress } from '../progress.ts';
-import { NOTHING_FOUND } from '../retrieval/answer.ts';
 import { traceTurn } from '../telemetry/telemetry.ts';
 import type { InboundMessage } from './inbound.ts';
 import { turnBody } from './inbound.ts';
-import { present, savedReply, type RouteReply, type TurnReply } from './reply.ts';
+import { forgetResultText, present, savedReply, type RouteReply, type TurnReply } from './reply.ts';
 
 const log = logger.child({ module: 'ingestion/route' });
-
-const FORGOTTEN = 'Forgotten.';
 
 const NOT_KEPT = 'Not kept.';
 
@@ -59,22 +56,7 @@ function turnOptions(options: DispatchOptions | undefined): TurnOptions | undefi
 }
 
 export function forgetResult(removed: number, total: number): RouteReply {
-  if (removed === 0) {
-    return present({ text: NOTHING_FOUND, keyboard: 'none' });
-  }
-
-  if (total === 1) {
-    return present({ text: FORGOTTEN, keyboard: 'none' });
-  }
-
-  if (removed === total) {
-    return present({ text: `Forgotten ${String(total)} memories.`, keyboard: 'none' });
-  }
-
-  return present({
-    text: `Forgotten ${String(removed)} of ${String(total)} memories. The others were already gone.`,
-    keyboard: 'none',
-  });
+  return present({ text: forgetResultText(removed, total), keyboard: 'none' });
 }
 
 /** Stores the proposed ids so the button needs only a request id: callback data holds 64 bytes. */

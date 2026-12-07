@@ -80,12 +80,19 @@ Research on 2026-11-09 changed four things the earlier ADRs assumed.
    row carries an expiry 5 minutes out and `take()` refuses a row past it; a Telegram row has
    no expiry, so a button still works after a redeploy (spec 009). A reused or expired id
    deletes nothing and says so. The tool is marked destructive. This works on every client,
-   with or without elicitation.
+   with or without elicitation. A token with `memory:delete` and without `memory:read` gets
+   the ids and the count in the first step, with no summary, date or file name: memory ids can
+   be computed, and the right to delete is not the right to read. (Amended 2026-11-19.)
 7. **`save_memory` takes text, a URL or a base64 file.** Exactly one of the three, with an
    optional note. A file is at most 10 MiB decoded. The bytes go through the same ingestion
    graph as a Telegram file, behind an MCP file source that keeps them in memory for the one
-   ingest. The source is `mcp` and the source ref is the client's `idempotency_key` when it
-   sends one, else a server UUID, so a retried call with a key overwrites its own point.
+   ingest. The source is `mcp` and the source ref is the client id with the client's
+   `idempotency_key` when it sends one, else a server UUID. A call with a key that the same
+   client already used saves nothing and returns the first memory, so a retry is safe and a
+   reused key cannot replace a memory. (Amended 2026-11-19: the first wording let a keyed call
+   overwrite its point, which left the old chunks in the index and let one client replace the
+   memory of another.) A saved link is fetched from public addresses only, checked on each
+   redirect hop and when the socket connects.
 8. **MCP calls are traced, not logged as conversations.** The transport has no thread, so an
    MCP call writes no `conversations` or `conversation_turns` row. Each tool call is one trace
    with source `mcp`, the user id as user ref and the client id as chat ref (ADR 005).
@@ -143,7 +150,8 @@ Research on 2026-11-09 changed four things the earlier ADRs assumed.
   The secret joins `SECRET_ENV_KEYS`.
 - `serve()` takes extra routes. The `listed()` and `found()` mappers move out of the agent
   tools into a core module that also offers get-by-id and the file link, so the bot and MCP
-  render a memory the same way. `app.ts` gains the MCP file source wiring.
+  render a memory the same way. `index.ts` gains the MCP file source wiring, because it builds
+  the one pipeline that both file sources share.
 - ESLint restricts nothing under `@modelcontextprotocol/*` for `src/mcp/`; the useful rule
   is the reverse, and keeps those packages out of `src/core/`.
 - The `security-review` skill triggers on `src/mcp/`, the env schema and the DB schema.

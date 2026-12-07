@@ -1,4 +1,5 @@
 import type { Readable } from 'node:stream';
+import type { InboundMessage } from '../../ingestion/inbound.ts';
 import { logger } from '../../logging/logger.ts';
 import { articleText } from '../article.ts';
 import type { PipelineDeps } from '../deps.ts';
@@ -110,12 +111,23 @@ async function fromUrl(deps: Deps, state: IngestionStateType): Promise<string> {
   return [article.title, article.text, link].filter((part) => part !== undefined).join('\n\n');
 }
 
-async function extracted(deps: Deps, state: IngestionStateType): Promise<string> {
-  const { message } = state;
+/** The words the sender wrote with a file or a link. A lone link is the link, not a note. */
+function senderNote(message: InboundMessage): string | undefined {
+  const text = message.text.trim();
 
-  if (message.type === 'text') {
-    return message.text;
+  if (text === '') {
+    return undefined;
   }
+
+  if (message.type === 'url') {
+    return message.sourceUrl === undefined || text === message.sourceUrl.trim() ? undefined : text;
+  }
+
+  return text;
+}
+
+async function fromSource(deps: Deps, state: IngestionStateType): Promise<string> {
+  const { message } = state;
 
   if (message.type === 'url') {
     return fromUrl(deps, state);
@@ -128,9 +140,21 @@ async function extracted(deps: Deps, state: IngestionStateType): Promise<string>
   }
 
   const kind = message.type === 'photo' ? 'photo' : 'voice';
-  const text = await viaModel(deps, kind, contentType, await read(deps, key));
 
-  return message.text.trim() === '' ? text : `${message.text}\n\n${text}`;
+  return viaModel(deps, kind, contentType, await read(deps, key));
+}
+
+async function extracted(deps: Deps, state: IngestionStateType): Promise<string> {
+  const { message } = state;
+
+  if (message.type === 'text') {
+    return message.text;
+  }
+
+  const body = await fromSource(deps, state);
+  const note = senderNote(message);
+
+  return note === undefined ? body : `${note}\n\n${body}`;
 }
 
 export function createExtractionNode(deps: Deps) {

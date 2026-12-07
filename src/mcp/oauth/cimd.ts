@@ -8,7 +8,8 @@ import {
   resolveAddresses,
   type ResolvedAddress,
   systemLookup,
-} from './address.ts';
+} from '../../core/net/address.ts';
+import { publicFetch } from '../../core/net/public-fetch.ts';
 
 const log = logger.child({ module: 'mcp' });
 
@@ -150,7 +151,7 @@ export function freshnessSeconds(cacheControl: string | null): number {
 
 export function createClientResolver(options: ClientResolverOptions): ClientResolver {
   const { clients } = options;
-  const fetchImpl = options.fetch ?? fetch;
+  const fetchImpl = options.fetch ?? publicFetch;
   const lookup = options.lookup ?? systemLookup;
   const now = options.now ?? (() => new Date());
 

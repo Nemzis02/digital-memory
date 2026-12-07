@@ -3,9 +3,10 @@ import type { EmbedTask, Embeddings } from '../llm/embeddings.ts';
 import type { MemoryPayload } from '../memory/payload.ts';
 import type { IngestResult, IngestionPipeline } from '../pipeline/graph.ts';
 import type { IngestionInput } from '../pipeline/state.ts';
+import type { ObjectStorage } from '../storage/object-storage.ts';
 import type { ListQuery, SearchHit, SearchQuery, VectorStore } from '../vector/vector-store.ts';
 
-// Test data and in-memory fakes shared by the agent tool and turn tests; not built or covered.
+// Test data and in-memory fakes shared by the tests of the agent, the memory and MCP; not built or covered.
 
 export const DENSE = [0.2, 0.4];
 
@@ -89,6 +90,31 @@ export const DENTIST_FILE = {
   type: 'photo',
   summary: 'Appointment card',
 } as const;
+
+/** A storage that signs links under a fixed host, records what it signs and removes, and holds no object. */
+export function fakeStorage() {
+  const presigned: { key: string; expiresIn: number | undefined }[] = [];
+  const removed: string[] = [];
+  const unused = () => Promise.reject(new Error('not used'));
+
+  const storage: ObjectStorage = {
+    upload: unused,
+    presignDownload(key, expiresIn) {
+      presigned.push({ key, expiresIn });
+
+      return Promise.resolve(`https://signed.example/${key}`);
+    },
+    openStream: unused,
+    openSized: unused,
+    remove(key) {
+      removed.push(key);
+
+      return Promise.resolve();
+    },
+  };
+
+  return { storage, presigned, removed };
+}
 
 export interface FakeOptions {
   hits?: readonly SearchHit[];

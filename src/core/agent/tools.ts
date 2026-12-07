@@ -1,11 +1,11 @@
 import type { UUID } from 'node:crypto';
 import type { InboundMessage } from '../ingestion/inbound.ts';
-import type { ForgetCandidate } from '../ingestion/reply.ts';
+import { filed, forgetCandidate, type ForgetCandidate } from '../ingestion/reply.ts';
 import type { Embeddings } from '../llm/embeddings.ts';
 import type { ToolSpec } from '../llm/router.ts';
 import { logger } from '../logging/logger.ts';
 import { readableSources, type MemoryPayload, type MemorySource } from '../memory/payload.ts';
-import { day, found, listed } from '../memory/read.ts';
+import { found, listed } from '../memory/read.ts';
 import type { IngestResult, IngestionPipeline } from '../pipeline/graph.ts';
 import type { Progress, Stage } from '../progress.ts';
 import { recall, search } from '../retrieval/query.ts';
@@ -77,25 +77,6 @@ export const AGENT_TOOL_NAMES = [
 
 export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
 
-function candidate(memory: MemoryPayload): ForgetCandidate {
-  return {
-    id: memory.id,
-    summary: memory.summary,
-    createdAt: day(memory.created_at),
-    ...(memory.file_name === undefined ? {} : { fileName: memory.file_name }),
-  };
-}
-
-function filed(result: IngestResult) {
-  return {
-    id: result.id,
-    summary: result.summary,
-    category: result.category,
-    kind: result.kind,
-    tags: result.tags,
-  };
-}
-
 export function createAgentTools(deps: AgentToolDeps, turn: AgentTurn): AgentTools {
   const { store, embeddings } = deps;
   const sources = readableSources(deps.source);
@@ -118,7 +99,7 @@ export function createAgentTools(deps: AgentToolDeps, turn: AgentTurn): AgentToo
 
         show(parents);
 
-        return parents.map(found);
+        return parents.map((parent) => found(parent));
       },
     },
 
@@ -196,7 +177,7 @@ export function createAgentTools(deps: AgentToolDeps, turn: AgentTurn): AgentToo
         }
 
         const candidates = (turn.effects.forgetCandidates ??= new Map());
-        const marked = parents.map(candidate);
+        const marked = parents.map(forgetCandidate);
 
         for (const item of marked) {
           candidates.set(item.id, item);

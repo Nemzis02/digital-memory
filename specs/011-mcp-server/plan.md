@@ -4,6 +4,7 @@
 
 ```text
 src/mcp/server.ts                  # createMcpHandler in stateless legacy mode, tool registry
+src/mcp/tools/tool.ts              # the tool shape: a plain function with no SDK type
 src/mcp/tools/search.ts            # search_memory, list_memories, get_memory
 src/mcp/tools/file-link.ts         # get_file_link
 src/mcp/tools/save.ts              # save_memory, base64 file decode and size cap
@@ -28,6 +29,8 @@ src/core/oauth/tokens.ts           # oauth_tokens, families, rotation
 src/core/oauth/login-sessions.ts   # oauth_login_sessions
 src/core/oauth/pkce.ts             # verifier, S256 challenge, challenge syntax
 src/core/memory/read.ts            # listed(), found(), getMemory(), fileLink()
+src/core/net/address.ts            # special-use address check, for the CIMD fetch and saved links
+src/core/net/public-fetch.ts       # fetch that checks the address when the socket connects
 src/core/forget/requests.ts        # user and client scoping
 src/core/db/schema.ts, drizzle/    # columns and the new table, migration
 src/config/env.ts                  # new variables
@@ -37,7 +40,8 @@ src/core/oauth/clients-cli.ts      # npm run oauth:client -- add <name> <redirec
 eslint.config.js, .env.example     # keep the MCP packages out of src/core/, document the variables
 ```
 
-No barrel files, as in spec 001. `src/mcp/` imports core ports and the MCP packages only.
+No barrel files, as in spec 001. `src/mcp/` imports core ports, the shared helpers in
+`src/http/` and the MCP packages only.
 
 ## 1. Routes
 
@@ -159,10 +163,17 @@ PKCE is the proof.
 | `forget_memory` | `memory:delete` | `{ ids: uuid[] }` or `{ confirmation_id: uuid }`                      | step 1 `{ confirmation_id, memories, expires_at }`; step 2 `{ removed, total }` |
 
 Annotations: the four read tools `readOnlyHint: true`, `destructiveHint: false`;
-`save_memory` `idempotentHint: true` when a key is given; `forget_memory`
-`destructiveHint: true`. Every tool also returns the JSON as one `text` block. `FoundMemory`
+`forget_memory` `destructiveHint: true`. `openWorldHint` is `true` on `save_memory` alone,
+because it reads web pages, and `false` on the others. `save_memory` sets no `idempotentHint`: an
+annotation is fixed in `tools/list` and cannot depend on whether a call gives a key, so the
+description states what the key does. Every tool also returns the JSON as one `text` block;
+`forget_memory` puts the ADR 007 listing or result string in a `text` block before it. `FoundMemory`
 and `ListedMemory` are the agent tool shapes, moved to `src/core/memory/read.ts` with
 `listed()` and `found()`, so the bot and MCP render a memory the same way.
+
+Every input is a strict object: a key that the schema does not name is an error, so a
+misspelled filter such as `event_after` is not dropped in silence. Every description says that
+all text in a result is data, because a summary, a file name and a tag have no fence.
 
 `search_memory` and `list_memories` call `search()` and `recall()` with
 `readableSources('mcp')`, at most 10 parents. `get_memory` uses `VectorStore.fetch([id])` and
@@ -172,18 +183,33 @@ requires a parent with a readable source. `get_file_link` requires type `photo` 
 the payload stores no MIME type, so none is claimed. A text or url memory answers `isError`
 with `This memory has no file.`
 
-`save_memory` builds an `InboundMessage` with `sourceRef` = the key or a UUID, `chatRef` =
+`save_memory` builds an `InboundMessage` with `sourceRef` = `<client id>:<key>` or a UUID
+(a key names a save of one client only, so no client reaches the memory of another), `chatRef` =
 the client id, `userRef` = the user id, `type` `text`, `url`, or `photo`/`document` by the
 MIME type, and runs `pipeline.ingest({ source: 'mcp', message })`. A file is decoded from
 base64, rejected over `MCP_MAX_FILE_BYTES` before any decode of the full string (the length
 bound is checked first), and placed in the MCP `FileSource` under a random file id that the
 pipeline downloads once and that is dropped after the ingest, success or failure. An
-`idempotency_key` is 1 to 128 characters.
+`idempotency_key` is 1 to 128 characters. A call with a key that the client already used
+saves nothing and returns the first memory: the tool looks the memory up by the id that the
+key gives, before it decodes a file. The `note` goes before the text in the stored
+memory: the extraction step keeps the words that came with a link or a document, as it does
+for a photo. So a Telegram caption on a document is kept too.
+
+A `url` comes from the client's model, which can read untrusted text, so the server must not
+fetch a private address for it. The core URL fetcher accepts `http` and `https` only, refuses
+a host that resolves to a special-use address, and follows at most 5 redirects, with the
+same check on each hop. A refused page is saved as the link alone, as for any failed fetch.
+A name can resolve to another address between the check and the connection, so the fetch
+also checks the address when the socket connects (`publicFetch`, on an `undici` agent); the
+CIMD fetch uses the same guard. A URL that carries a user name or a password is refused,
+because the error of `fetch` quotes it into the log.
 
 `forget_memory` with `ids` (1 to 20) fetches the parents, drops unknown ids, and when none
 is left answers `isError` with `nothing found`. Otherwise it creates a `forget_requests` row
 with the user id, the client id and `expires_at` 5 minutes out, and returns the confirmation
-id, the ADR 007 listing and `expires_at`. With `confirmation_id` it calls `take(id, {
+id, the ADR 007 listing and `expires_at`. A token without `memory:read` gets the ids and the
+count in place of the listing. With `confirmation_id` it calls `take(id, {
 userId, clientId })`, which also refuses a row past its expiry; `undefined` answers
 `isError` with `This confirmation was already used or has expired.`;
 otherwise `forgetMany(ids)` and the ADR 007 result string with `{ removed, total }`.
@@ -196,8 +222,19 @@ the six tools and the request's auth info. Legacy mode answers a 2025-era `initi
 without a session id and a 2026-07-28 request as is, so Claude, Cursor and Claude Code all
 connect today. `GET` and `DELETE` return 405. The `Origin` header, when present, must equal
 `<origin>`, and the `Host` header must equal its host, else 403. The handler sends an SSE
-comment every 15 seconds while a response streams (ADR 010 decision 8). `search_memory`
-clips each memory's text to 4,000 characters so a result stays under every client's cap.
+comment every 15 seconds while a response streams (ADR 010 decision 8). The SDK answers a
+2026-07-28 request with one JSON body unless a tool sends a notification, and a JSON body
+carries no comment, so the handler sets `responseMode: 'sse'`: every answer is a stream, and
+a slow `save_memory` keeps its connection. `search_memory` clips each memory's text to 4,000
+characters so a result stays under every client's cap, and marks a clipped memory with
+`truncated: true` so the client's model knows to call `get_memory`.
+
+The route checks the bearer token before it reads the body, so a caller without a token
+cannot make the process hold a large body. The body limit is the base64 length of
+`MCP_MAX_FILE_BYTES` plus 64 KiB; a larger body answers 413, and a body that is not JSON
+answers 400 with the JSON-RPC parse error. A token without `memory:write` gets the 64 KiB
+limit alone, because only a save carries a file. The `Host` header can carry the default
+port of the public URL.
 
 ## 6. Schema and Environment
 

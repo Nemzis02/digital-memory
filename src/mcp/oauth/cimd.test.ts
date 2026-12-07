@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CachedMetadataInput, OAuthClient } from '../../core/oauth/clients.ts';
-import type { Lookup } from './address.ts';
+import type { Lookup } from '../../core/net/address.ts';
 import {
   CIMD_MAX_AGE_SECONDS,
   type ClientOutcome,

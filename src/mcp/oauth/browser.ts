@@ -1,5 +1,6 @@
 import type { UUID } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
+import { readBody } from '../../http/server.ts';
 
 export const LOGIN_COOKIE = 'oauth_login';
 
@@ -37,44 +38,14 @@ export function readLoginCookie(headers: IncomingHttpHeaders): UUID | undefined 
     : undefined;
 }
 
-/**
- * The fields of a form POST, or `undefined` once the body passes the cap. The request is never
- * destroyed: that would reset the socket before any answer reaches the browser.
- */
-export function readForm(
+/** The fields of a form POST, or `undefined` once the body passes the cap. */
+export async function readForm(
   req: IncomingMessage,
   maxBytes: number,
 ): Promise<URLSearchParams | undefined> {
-  const declared = Number(req.headers['content-length']);
+  const body = await readBody(req, maxBytes);
 
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    return Promise.resolve(undefined);
-  }
-
-  return new Promise((resolve) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-
-    req.on('data', (chunk: Buffer) => {
-      size += chunk.length;
-
-      if (size > maxBytes) {
-        chunks.length = 0;
-        resolve(undefined);
-        return;
-      }
-
-      chunks.push(chunk);
-    });
-
-    req.on('end', () => {
-      resolve(size > maxBytes ? undefined : new URLSearchParams(Buffer.concat(chunks).toString()));
-    });
-
-    req.on('error', () => {
-      resolve(undefined);
-    });
-  });
+  return body === undefined ? undefined : new URLSearchParams(body.toString());
 }
 
 /** The redirect URI with the params added; a query the client registered survives. */

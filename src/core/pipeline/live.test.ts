@@ -39,8 +39,7 @@ const FIXTURES = {
 
 const TIMEOUT = 120_000;
 
-// Nothing else writes with this source yet, so `list({ sources: ['mcp'] })` finds whatever residue
-// a crashed run left behind.
+// `list({ sources: ['mcp'] })` shows the residue of a crashed run, beside what MCP clients saved.
 const SOURCE = 'mcp';
 
 /** The fake treats a file id as a path, which is the whole of what the real source abstracts. */

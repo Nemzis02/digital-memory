@@ -26,4 +26,14 @@ describe('turnAttributes', () => {
 
     expect(JSON.stringify(attributes)).not.toMatch(/"(7|42)"/);
   });
+
+  it('names the tool of a turn that is one direct tool call', () => {
+    const identity = { source: 'mcp', chatRef: 'client', userRef: 'user' } as const;
+
+    expect(turnAttributes({ ...identity, tool: 'get_memory' }).metadata).toStrictEqual({
+      source: 'mcp',
+      chat: hashRef('client'),
+      tool: 'get_memory',
+    });
+  });
 });

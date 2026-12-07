@@ -16,6 +16,8 @@ import { qdrantStore } from './core/vector/qdrant.ts';
 import { serve } from './app.ts';
 import { createBot } from './bot/bot.ts';
 import { telegramFileSource } from './bot/files.ts';
+import { createMcpFiles } from './mcp/files.ts';
+import { mcpApp } from './mcp/routes.ts';
 
 const log = logger.child({ module: 'app' });
 
@@ -31,8 +33,12 @@ async function main(): Promise<void> {
 
   startTelemetry(env);
 
-  const files = telegramFileSource(new Api(env.TELEGRAM_BOT_TOKEN), env.TELEGRAM_BOT_TOKEN);
-  const pipeline = ingestionPipeline(files);
+  const mcpFiles = createMcpFiles();
+
+  const pipeline = ingestionPipeline(
+    mcpFiles.routed(telegramFileSource(new Api(env.TELEGRAM_BOT_TOKEN), env.TELEGRAM_BOT_TOKEN)),
+  );
+
   await pipeline.init();
 
   const router = llmRouter();
@@ -40,12 +46,14 @@ async function main(): Promise<void> {
   const embedded = embeddings();
   const storage = r2Storage();
 
+  const forgetRequests = createForgetRequests();
+
   const bot = createBot({
     token: env.TELEGRAM_BOT_TOKEN,
     adminId: env.TELEGRAM_ADMIN_ID,
     pipeline,
     conversations: createConversationLog(),
-    forgetRequests: createForgetRequests(),
+    forgetRequests,
     turn: (message, context, options) =>
       runTurn(
         {
@@ -63,11 +71,32 @@ async function main(): Promise<void> {
     storage,
   });
 
+  const mcp =
+    env.PUBLIC_URL === undefined
+      ? undefined
+      : mcpApp({
+          publicUrl: env.PUBLIC_URL,
+          botToken: env.TELEGRAM_BOT_TOKEN,
+          adminId: env.TELEGRAM_ADMIN_ID,
+          oidcClientSecret: env.TELEGRAM_OIDC_CLIENT_SECRET,
+          accessTtlSeconds: env.OAUTH_ACCESS_TTL_SECONDS,
+          refreshTtlSeconds: env.OAUTH_REFRESH_TTL_SECONDS,
+          presignTtlSeconds: env.R2_PRESIGN_TTL_SECONDS,
+          maxFileBytes: env.MCP_MAX_FILE_BYTES,
+          store,
+          embeddings: embedded,
+          pipeline,
+          storage,
+          files: mcpFiles,
+          forgetRequests,
+        });
+
   const running = await serve(bot, {
     port: env.PORT,
     publicUrl: env.PUBLIC_URL,
     webhookSecret: env.TELEGRAM_WEBHOOK_SECRET,
     checks: { postgres: () => ping(), qdrant: () => store.ping() },
+    ...(mcp === undefined ? {} : { routes: mcp.routes }),
   });
 
   let stopping = false;
@@ -78,7 +107,11 @@ async function main(): Promise<void> {
     }
 
     stopping = true;
-    void shutdown(() => running.close(), signal);
+
+    void shutdown(async () => {
+      await mcp?.close();
+      await running.close();
+    }, signal);
   };
 
   process.once('SIGINT', () => {

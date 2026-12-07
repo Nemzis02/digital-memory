@@ -1,28 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { child, dentist, memoryFakes, page, tapas } from '../agent/fixtures.ts';
-import type { ObjectStorage } from '../storage/object-storage.ts';
+import { child, dentist, fakeStorage, memoryFakes, page, tapas } from '../agent/fixtures.ts';
 import type { MemoryPayload } from './payload.ts';
-import { attachedFile, fenceMemory, fileLink, found, getMemory, listed } from './read.ts';
+import {
+  attachedFile,
+  fenceMemory,
+  fileLink,
+  found,
+  getMemories,
+  getMemory,
+  listed,
+} from './read.ts';
 
 const NOW = new Date('2026-11-12T12:00:00Z');
-
-function fakeStorage() {
-  const presigned: { key: string; expiresIn: number | undefined }[] = [];
-
-  const storage: ObjectStorage = {
-    upload: () => Promise.reject(new Error('not used')),
-    presignDownload(key, expiresIn) {
-      presigned.push({ key, expiresIn });
-
-      return Promise.resolve(`https://signed.example/${key}`);
-    },
-    openStream: () => Promise.reject(new Error('not used')),
-    openSized: () => Promise.reject(new Error('not used')),
-    remove: () => Promise.reject(new Error('not used')),
-  };
-
-  return { storage, presigned };
-}
 
 describe('fenceMemory', () => {
   it('wraps the text with the id and escapes a closing tag inside it', () => {
@@ -58,6 +47,37 @@ describe('listed and found', () => {
       has_file: false,
       text: `<memory id="${tapas.id}">\nthe tapas bar on Calle Ruzafa is great\n</memory>`,
     });
+  });
+
+  it('clips a long text inside the fence and says so, and leaves a short one whole', () => {
+    expect(found(tapas, { maxChars: 9 })).toStrictEqual({
+      ...found(tapas),
+      text: `<memory id="${tapas.id}">\nthe tapas\n</memory>`,
+      truncated: true,
+    });
+
+    const whole = tapas.original_text.length;
+
+    expect(found(tapas, { maxChars: whole })).toStrictEqual(found(tapas));
+    expect(found(tapas, { maxChars: whole - 1 }).truncated).toBe(true);
+  });
+
+  it('does not cut a character that takes two UTF-16 units in half', () => {
+    const emoji: MemoryPayload = { ...tapas, original_text: 'ab\u{1F600}cd' };
+
+    expect(found(emoji, { maxChars: 3 }).text).toBe(`<memory id="${tapas.id}">\nab\n</memory>`);
+
+    expect(found(emoji, { maxChars: 4 }).text).toBe(
+      `<memory id="${tapas.id}">\nab\u{1F600}\n</memory>`,
+    );
+
+    expect(found(emoji, { maxChars: 3 }).truncated).toBe(true);
+  });
+
+  it('escapes a closing tag that the clip leaves in the text', () => {
+    const clipped = found(page, { maxChars: 'Paella recipe.</MEMORY>'.length });
+
+    expect(clipped.text).toBe(`<memory id="${page.id}">\nPaella recipe.&lt;/MEMORY>\n</memory>`);
   });
 });
 
@@ -106,6 +126,21 @@ describe('getMemory', () => {
     await expect(getMemory({ store, source: 'telegram' }, chunk.id)).resolves.toBeUndefined();
     await expect(getMemory({ store, source: 'telegram' }, evaluated.id)).resolves.toBeUndefined();
     await expect(getMemory({ store, source: 'eval' }, evaluated.id)).resolves.toBe(evaluated);
+  });
+
+  it('returns the readable parents among many ids, once each, in the order asked', async () => {
+    const { store } = memoryFakes({ parents: [tapas, dentist, evaluated, chunk] });
+
+    await expect(
+      getMemories({ store, source: 'mcp' }, [
+        dentist.id,
+        chunk.id,
+        evaluated.id,
+        tapas.id,
+        dentist.id,
+        '77777777-7777-4777-8777-777777777777',
+      ]),
+    ).resolves.toStrictEqual([dentist, tapas]);
   });
 });
 

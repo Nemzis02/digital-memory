@@ -34,6 +34,43 @@ export function oneHeader(value: string | string[] | undefined): string | undefi
   return value;
 }
 
+/**
+ * The body of a request, or `undefined` once it passes `maxBytes` or the stream fails. The request
+ * is never destroyed: that would reset the socket before any answer reaches the client.
+ */
+export function readBody(req: IncomingMessage, maxBytes: number): Promise<Buffer | undefined> {
+  const declared = Number(req.headers['content-length']);
+
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    return Promise.resolve(undefined);
+  }
+
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+
+      if (size > maxBytes) {
+        chunks.length = 0;
+        resolve(undefined);
+        return;
+      }
+
+      chunks.push(chunk);
+    });
+
+    req.on('end', () => {
+      resolve(size > maxBytes ? undefined : Buffer.concat(chunks));
+    });
+
+    req.on('error', () => {
+      resolve(undefined);
+    });
+  });
+}
+
 export function createHttpServer(routes: readonly HttpRoute[]): Server {
   return createServer((req, res) => {
     const path = requestPath(req.url);

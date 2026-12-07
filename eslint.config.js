@@ -18,6 +18,11 @@ const TRACING = {
     'Tracing stays in src/core/telemetry/. The AI SDK picks up the registered integration by itself.',
 };
 
+const MCP_SDK = {
+  group: ['@modelcontextprotocol/*', 'hono', 'hono/*', '@hono/*'],
+  message: 'The MCP SDK stays in src/mcp/. Core exposes ports and plain functions.',
+};
+
 export default tseslint.config(
   { ignores: ['dist/**', 'node_modules/**', 'coverage/**'] },
   js.configs.recommended,
@@ -88,6 +93,7 @@ export default tseslint.config(
                 'Model SDKs stay in src/core/llm/. Everyone else uses the router and embeddings ports.',
             },
             TRACING,
+            MCP_SDK,
           ],
         },
       ],
@@ -105,6 +111,7 @@ export default tseslint.config(
               message: 'Telegram types stop at src/bot/. Core sees ports such as FileSource.',
             },
             TRACING,
+            MCP_SDK,
           ],
         },
       ],
@@ -127,6 +134,7 @@ export default tseslint.config(
               message:
                 'Model SDKs stay in src/core/llm/. Telemetry needs only `registerTelemetry` from `ai`.',
             },
+            MCP_SDK,
           ],
         },
       ],
@@ -143,6 +151,7 @@ export default tseslint.config(
               group: ['grammy', 'grammy/*', '@grammyjs/*'],
               message: 'Telegram types stop at src/bot/. Core sees ports such as FileSource.',
             },
+            MCP_SDK,
           ],
         },
       ],

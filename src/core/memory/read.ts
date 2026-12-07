@@ -32,6 +32,13 @@ export interface FoundMemory extends ListedMemory {
   has_file: boolean;
   url?: string;
   text: string;
+  /** Present when `text` holds only the start of the memory. */
+  truncated?: true;
+}
+
+export interface FoundOptions {
+  /** Keeps a result of many memories under the size a client accepts. */
+  maxChars?: number;
 }
 
 export interface AttachedFile {
@@ -69,12 +76,26 @@ export function listed(memory: MemoryPayload): ListedMemory {
   };
 }
 
-export function found(memory: MemoryPayload): FoundMemory {
+/** The first `max` UTF-16 units of the text, without half of a surrogate pair at the end. */
+function clip(text: string, max: number): string {
+  const cut = text.slice(0, max);
+  const last = cut.charCodeAt(cut.length - 1);
+
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
+}
+
+export function found(memory: MemoryPayload, options: FoundOptions = {}): FoundMemory {
+  const whole = memory.original_text;
+  const { maxChars } = options;
+  const clipped = maxChars !== undefined && whole.length > maxChars;
+
   return {
     ...listed(memory),
     has_file: attachedFile(memory) !== undefined,
     ...(memory.type === 'url' && memory.source_url !== undefined ? { url: memory.source_url } : {}),
-    text: fenceMemory(memory.id, memory.original_text),
+    // Clipped before the fence, so a clipped memory still ends with the closing tag.
+    text: fenceMemory(memory.id, clipped ? clip(whole, maxChars) : whole),
+    ...(clipped ? { truncated: true as const } : {}),
   };
 }
 
@@ -83,15 +104,27 @@ export interface ReadDeps {
   source: MemorySource;
 }
 
+/** The parents among `ids` that exist and that `source` may read, in the order of `ids`. */
+export async function getMemories(deps: ReadDeps, ids: readonly UUID[]): Promise<MemoryPayload[]> {
+  const sources = readableSources(deps.source);
+  const wanted = [...new Set(ids)];
+  const payloads = await deps.store.fetch(wanted);
+
+  return wanted.flatMap((id) => {
+    const parent = payloads.find(
+      (payload) =>
+        payload.id === id && !payload.chunking.is_child && sources.includes(payload.source),
+    );
+
+    return parent === undefined ? [] : [parent];
+  });
+}
+
 /** One parent by id, when it exists and `source` may read it. */
 export async function getMemory(deps: ReadDeps, id: UUID): Promise<MemoryPayload | undefined> {
-  const sources = readableSources(deps.source);
-  const payloads = await deps.store.fetch([id]);
+  const [memory] = await getMemories(deps, [id]);
 
-  return payloads.find(
-    (payload) =>
-      payload.id === id && !payload.chunking.is_child && sources.includes(payload.source),
-  );
+  return memory;
 }
 
 export interface FileLink {
